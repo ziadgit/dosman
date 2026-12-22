@@ -1,0 +1,299 @@
+; video.asm — Tandy 1000 16-color mode 9h renderer.
+; 320x200, 4 bits/pixel, 160 bytes/scanline. Tandy memory interleave:
+; even scanlines at B800:0000, odd scanlines at B800:2000 (8K per bank).
+; The whole frame is composed into SHADOW (16384 bytes, same layout),
+; then pushed to VRAM with one REP MOVSW.
+;
+; Convention: DS = CS = SS (one .COM segment). Blitters write SHADOW via DS;
+; vid_flip switches ES to B800 itself and restores it.
+;
+; Sprites are emitted PRE-SHIFTED by genassets into two nibble alignments
+; (label and label_O), masks pre-expanded to 0xF0/0x0F — so this blitter is a
+; plain byte loop. Flipped copies (label_F/_FO) face left. Font glyphs are
+; mask-only sprites drawn in a solid color.
+
+SHADOW  equ 8000h
+VIDSEG  equ 0B800h
+PSGPORT equ 0C0h
+SPR_T   equ 2000h               ; odd-bank offset inside shadow
+
+; ---------------------------------------------------------------- line offset
+; IN:  AX = scanline 0..199
+; OUT: AX = byte offset of that line in SHADOW (bank interleave applied)
+line_off:
+        push    bx
+        push    cx
+        push    dx
+        mov     bx, ax
+        and     bx, 1
+        shr     ax, 1
+        mov     cx, 160
+        mul     cx
+        or      bx, bx
+        jz      .done
+        add     ax, SPR_T
+.done:  pop     dx
+        pop     cx
+        pop     bx
+        ret
+
+; ---------------------------------------------------------------- clear
+; AL = sky color (0-15): fills every nibble of the shadow
+vid_clear:
+        push    es
+        push    di
+        push    cx
+        push    ax
+        mov     ax, cs
+        mov     es, ax
+        pop     ax
+        mov     ah, al
+        mov     di, SHADOW
+        mov     cx, 8192
+        rep     stosw
+        pop     cx
+        pop     di
+        pop     es
+        ret
+
+; ---------------------------------------------------------------- flip
+vid_flip:
+        push    es
+        push    di
+        push    si
+        push    cx
+        mov     ax, VIDSEG
+        mov     es, ax
+        mov     si, SHADOW
+        xor     di, di
+        mov     cx, 8192
+        rep     movsw
+        pop     cx
+        pop     si
+        pop     di
+        pop     es
+        ret
+
+; ---------------------------------------------------------------- blit tile
+; BX = tile bitmap (interleaved: 8 rows for even lines, then 8 rows for odd
+;      lines, 16 bytes per row). CX = tile column. DX = tile row.
+; A tile's top always lands on an even scanline (ty*16), so even bitmap rows
+; map to bank 0 and odd rows to bank 1 — exactly how genassets lays them out.
+blit_tile:
+        push    bp
+        push    di
+        push    si
+        push    cx
+        push    dx
+        push    bx
+        mov     ax, dx                  ; ty
+        shl     ax, 1
+        shl     ax, 1
+        shl     ax, 1                   ; ty*8
+        mov     dx, 160
+        mul     dx                      ; ax = ty*1280
+        shl     cx, 1
+        shl     cx, 1
+        shl     cx, 1                   ; col*8 bytes
+        add     ax, cx
+        add     ax, SHADOW
+        mov     di, ax                  ; even dst
+        add     ax, SPR_T
+        mov     bp, ax                  ; odd dst
+        mov     si, bx                  ; bitmap
+        mov     cx, 8                   ; row pairs
+.tloop:
+        push    cx
+        mov     cx, 8
+        rep     movsw                   ; 16 bytes -> even scanline
+        xchg    di, bp
+        mov     cx, 8
+        rep     movsw                   ; next 16 -> odd scanline
+        xchg    di, bp
+        add     di, 144                 ; advance one scanline (160-16)
+        add     bp, 144
+        pop     cx
+        loop    .tloop
+        pop     bx
+        pop     dx
+        pop     cx
+        pop     si
+        pop     di
+        pop     bp
+        ret
+
+; ---------------------------------------------------------------- blit sprite
+; IN: BX = sprite (dw stride, dw height, rows: stride color + stride mask
+;     bytes, mask pre-expanded 0xF0/0x0F)
+;     CX = X>>1 (byte offset; caller picks label vs label_O by X&1)
+;     DX = Y (pixels)
+;     AL = 0FFh: per-pixel colors from sprite; any other: solid fill color
+; Clips at the right edge and at scanlines 0..199. Caller guarantees X>=0.
+vs_str   dw 0
+vs_color db 0
+vs_cexp  db 0
+vs_y     dw 0
+vs_r     dw 0
+vs_base  dw 0
+vs_h     dw 0
+vs_bx0   dw 0
+vs_count dw 0
+
+blit_sprite:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        mov     [vs_bx0], cx
+        mov     [vs_color], al
+        mov     cx, [bx]                ; stride
+        mov     ax, dx
+        add     ax, [bx+2]              ; bottom line
+        cmp     ax, 200
+        jg      .done                   ; fully below screen
+        mov     [vs_str], cx
+        mov     [vs_y], dx
+        cmp     al, 0FFh
+        je      .nopp
+        mov     cl, al
+        mov     ch, cl
+        shl     ch, 1
+        shl     ch, 1
+        shl     ch, 1
+        shl     ch, 1
+        or      cl, ch
+        mov     [vs_cexp], cl
+.nopp:
+        mov     cx, [vs_str]
+        mov     ax, 160
+        sub     ax, [vs_bx0]
+        cmp     cx, ax
+        jle     .clipok
+        mov     cx, ax
+.clipok:
+        mov     [vs_count], cx
+        cmp     cx, 0
+        jle     .done
+        mov     ax, [bx+2]
+        mov     [vs_h], ax
+        add     bx, 4
+        mov     [vs_base], bx
+        mov     word [vs_r], 0
+.srow:
+        mov     ax, [vs_r]
+        cmp     ax, [vs_h]
+        jge     .sdone
+        mov     ax, [vs_y]
+        add     ax, [vs_r]
+        cmp     ax, 200
+        jge     .sdone
+        cmp     ax, 0
+        jl      .snext
+        push    ax
+        call    line_off
+        add     ax, SHADOW
+        add     ax, [vs_bx0]
+        mov     di, ax                  ; DI -> dst row
+        pop     ax
+        mov     ax, [vs_r]
+        shl     ax, 1
+        mov     cx, [vs_str]
+        mul     cx                      ; ax = r * 2*stride
+        mov     si, [vs_base]
+        add     si, ax                  ; SI -> color row
+        mov     bp, si
+        add     bp, cx                  ; BP -> mask row (SS-segment default: same seg)
+        push    cx
+        mov     cx, [vs_count]
+.sbyte:
+        mov     ah, [bp]
+        or      ah, ah
+        jz      .skip
+        mov     al, [si]
+        cmp     byte [vs_color], 0FFh
+        je      .pp
+        mov     al, [vs_cexp]
+.pp:
+        mov     dh, [di]
+        mov     dl, ah
+        not     dl
+        and     dh, dl                  ; dst & ~mask
+        and     al, ah                  ; color & mask
+        or      al, dh
+        mov     [di], al
+.skip:
+        inc     si
+        inc     bp
+        inc     di
+        loop    .sbyte
+        pop     cx
+.snext:
+        inc     word [vs_r]
+        jmp     .srow
+.sdone:
+.done:
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
+; ---------------------------------------------------------------- text
+; SI = ASCIZ string, CX = X (even), DX = Y, AL = color.
+; Glyphs are FONTSPR + (c-32)*18-byte mask-only records, drawn solid.
+tx_color db 0
+
+draw_text:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    bp
+        mov     [tx_color], al
+        mov     bp, cx                  ; running X
+.dt_char:
+        mov     al, [si]
+        test    al, al
+        jz      .dt_done
+        inc     si
+        cmp     al, 32
+        jb      .dt_adv
+        cmp     al, 95
+        ja      .dt_adv
+        mov     bl, al
+        xor     bh, bh
+        sub     bx, 32                  ; (c-32)
+        push    cx
+        mov     ax, bx
+        shl     ax, 1                   ; *2
+        mov     cx, bx
+        shl     cx, 1
+        shl     cx, 1
+        shl     cx, 1
+        shl     cx, 1                   ; *16
+        add     ax, cx                  ; *18 total
+        add     ax, FONTSPR
+        mov     bx, ax
+        pop     cx
+        mov     al, [tx_color]
+        mov     cx, bp
+        shr     cx, 1                   ; blit_sprite takes the byte offset
+        call    blit_sprite
+.dt_adv:
+        add     bp, 4                   ; X += 4 (font is 4 wide)
+        jmp     .dt_char
+.dt_done:
+        pop     bp
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
