@@ -397,11 +397,20 @@ const HEART = ['.R.R.R.', 'RRRRRRR', 'RRRRRRR', '.RRRRR.', '..RRR..', '...R...']
 let tiles = '', sprites = '';
 for (const [id, art] of Object.entries(TILES)) tiles += emitTile(art, `TILE${id}`);
 tiles += 'TILE_TABLE dw ' + Object.keys(TILES).map(i => `TILE${i}`).join(',') + '\n';
+// sine for platform motion: SIN256[v] = round(127*sin(2pi v/256))
+let sinS = 'SIN256:\n';
+for (let i = 0; i < 256; i++) {
+  sinS += (i % 16 === 0 ? '  db ' : '') + String(Math.round(127 * Math.sin(2 * Math.PI * i / 256))) + (i % 16 === 15 ? '\n' : ',');
+}
+tiles += sinS;
 const P = (n, a) => sprites += emitSprite(a, n);
 P('SPR_RUN1', PLAYER(0)); P('SPR_RUN2', PLAYER(1)); P('SPR_JUMP', PLAYER_JUMP);
 P('SPR_SLIME1', SLIME(0)); P('SPR_SLIME2', SLIME(1));
 P('SPR_CRYST', CRYST); P('SPR_HEART', HEART);
 sprites += emitFontSprite();
+// sprite variant table: per name, order [even, odd, flip-even, flip-odd]
+const SPRNAMES = ['SPR_RUN1', 'SPR_RUN2', 'SPR_JUMP', 'SPR_SLIME1', 'SPR_SLIME2', 'SPR_CRYST', 'SPR_HEART'];
+sprites += 'SPR_TABLE dw ' + SPRNAMES.map(n => `${n},${n}_O,${n}_F,${n}_FO`).join(',') + '\n';
 fs.writeFileSync(path.join(OUT, 'tiles.inc'), tiles);
 fs.writeFileSync(path.join(OUT, 'sprites.inc'), sprites);
 fs.writeFileSync(path.join(OUT, 'font.inc'), emitFont());

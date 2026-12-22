@@ -17,6 +17,13 @@ VIDSEG  equ 0B800h
 PSGPORT equ 0C0h
 SPR_T   equ 2000h               ; odd-bank offset inside shadow
 
+; ---------------------------------------------------------------- init
+; set Tandy/PCjr video mode 9h
+vid_init:
+        mov     ax, 0009h
+        int     10h
+        ret
+
 ; ---------------------------------------------------------------- line offset
 ; IN:  AX = scanline 0..199
 ; OUT: AX = byte offset of that line in SHADOW (bank interleave applied)
@@ -244,9 +251,88 @@ blit_sprite:
         pop     ax
         ret
 
-; ---------------------------------------------------------------- text
-; SI = ASCIZ string, CX = X (even), DX = Y, AL = color.
-; Glyphs are FONTSPR + (c-32)*18-byte mask-only records, drawn solid.
+; ---------------------------------------------------------------- pixel/rect
+; put one nibble: AX = line, BX = x, CL = color
+put_nib:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    di
+        call    line_off
+        add     ax, SHADOW
+        mov     di, ax
+        test    bx, 1
+        jnz     .lo
+        mov     al, cl
+        mov     cl, 4
+        shl     al, cl
+        mov     dx, 0F0h
+        jmp     .set
+.lo:
+        mov     al, cl
+        mov     dx, 0Fh
+.set:
+        mov     ah, [di]
+        not     dx
+        and     ah, dl
+        not     dx
+        and     al, dl
+        or      al, ah
+        mov     [di], al
+        pop     di
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
+; CX = x, DX = y, SI = width px, BP = height px, AL = color
+rc_col  db 0
+draw_rect:
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        mov     [rc_col], al
+        mov     di, dx                  ; row
+.dr_row:
+        cmp     di, 200
+        jge     .done
+        cmp     bp, 0
+        jle     .done
+        mov     bx, cx
+        mov     dx, si                  ; width left
+.dr_col:
+        cmp     bx, 320
+        jge     .next_row
+        cmp     bx, 0
+        jl      .skc
+        mov     ax, di
+        push    di
+        call    put_nib
+        pop     di
+.skc:
+        inc     bx
+        dec     dx
+        jnz     .dr_col
+.next_row:
+        inc     di
+        dec     bp
+        jnz     .dr_row
+.done:
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+
 tx_color db 0
 
 draw_text:
