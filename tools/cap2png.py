@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
-# decaporaw: decode DOSCAP.RAW (Tandy mode 9h video dump: 160 bytes/line,
-# even scanlines in the first 8KB bank, odd in the second) into a PNG.
-import sys
+# cap2png: decode DOSCAP.RAW (Tandy mode 9h: 4 banks x 8KB, line n -> bank
+# n&3 at (n/4)*160, 160 bytes/line, 4bpp) into a PNG.
+import sys, zlib, struct
 
 def main():
     data = open('DOSCAP.RAW', 'rb').read()
-    assert len(data) == 16384, len(data)
+    assert len(data) >= 32576, len(data)
     W, H = 320, 200
-    img = [[0] * W for _ in range(H)]
+    pal = [(0,0,0),(0,0,170),(0,170,0),(0,170,170),(170,0,0),(170,0,170),(170,85,0),(170,170,170),
+           (85,85,85),(85,85,255),(85,255,85),(85,255,255),(255,85,85),(255,85,255),(255,255,85),(255,255,255)]
+    px = bytearray()
     for line in range(H):
-        base = (line // 2) * 160 + (0x2000 if line % 2 else 0)
+        base = (line // 4) * 160 + (line % 4) * 0x2000
+        row = bytearray()
         for col in range(W):
-            byte = data[base + (col >> 1)]
-            nib = (byte >> 4) if col % 2 == 0 else (byte & 0xF)
-            img[line][col] = nib
-    # Tandy RGBI palette
-    pal = [(0,0,0),(0,0,0xAA),(0,0xAA,0),(0,0xAA,0xAA),(0xAA,0,0),(0xAA,0,0xAA),(0xAA,0x55,0),(0xAA,0xAA,0xAA),
-           (0x55,0x55,0x55),(0x55,0x55,0xFF),(0x55,0xFF,0x55),(0x55,0xFF,0xFF),(0xFF,0x55,0x55),(0xFF,0x55,0xFF),(0xFF,0xFF,0x55),(0xFF,0xFF,0xFF)]
-    with open('DOSCAP.png', 'wb') as f:
-        def chunk(tag, payload):
-            f.write(len(payload).to_bytes(4, 'big') + tag + payload)
-            f.write((sum(payload) & 0xFFFFFFFF).to_bytes(4, 'big'))
-        f.write(b'\x89PNG\r\n\x1a\n')
-        chunk(b'IHDR', W.to_bytes(4,'big') + H.to_bytes(4,'big') + bytes([3,0,0,0,0]))
-        rows = b''
-        for line in range(H):
-            rows += b'\x00' + bytes(b for c in img[line] for b in pal[c])
-        chunk(b'IDAT', __import__('zlib').compress(rows))
-        chunk(b'IEND', b'')
+            b = data[base + (col >> 1)]
+            nib = (b >> 4) if col % 2 == 0 else (b & 0xF)
+            row += bytes(pal[nib])
+        px += b'\x00' + bytes(row)
+    raw = zlib.compress(bytes(px), 6)
+
+    def chunk(tag, payload):
+        c = tag + payload
+        return struct.pack('>I', len(payload)) + c + struct.pack('>I', zlib.crc32(c) & 0xFFFFFFFF)
+
+    png = b'\x89PNG\r\n\x1a\n'
+    png += chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0))
+    png += chunk(b'IDAT', raw)
+    png += chunk(b'IEND', b'')
+    open('DOSCAP.png', 'wb').write(png)
     print('wrote DOSCAP.png')
 
 main()

@@ -30,6 +30,7 @@ psg_tone:
         or      al, cl                  ; latch tone register
         out     dx, al
         mov     bx, ax
+        and     bx, 03FFh               ; period is 10 bits — clamp garbage
         mov     al, bl
         and     al, 0Fh                 ; fine data
         out     dx, al
@@ -233,8 +234,13 @@ swp_entry:
         mov     dx, [si+10]             ; tick
         mul     dx
         mov     dx, [si+8]              ; total frames
+        or      dx, dx
+        jz      .nodiv
         div     dx
-        add     ax, [si+2]              ; current period
+        jmp     .divdone
+.nodiv:
+        mov     ax, [si+2]              ; f was zero: fall back to 'from'
+.divdone:        add     ax, [si+2]              ; current period
         mov     cx, [si+6]              ; channel
         call    psg_tone
         mov     ax, [si+12]             ; attenuator
@@ -483,3 +489,4 @@ sfx_code:
 
 varp:   dw P_C5, P_E5, P_G5, P_C6, P_E6, P_G6, P_C7
 varp2:  dw P2_C5, P2_E5, P2_G5, P2_C6, P2_E6, P2_G6, P2_C7
+

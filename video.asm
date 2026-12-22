@@ -12,7 +12,7 @@
 ; plain byte loop. Flipped copies (label_F/_FO) face left. Font glyphs are
 ; mask-only sprites drawn in a solid color.
 
-SHADOW  equ 8000h
+SHADOW  equ 5000h
 VIDSEG  equ 0B800h
 PSGPORT equ 0C0h
 SPR_T   equ 2000h               ; odd-bank offset inside shadow
@@ -32,14 +32,15 @@ line_off:
         push    cx
         push    dx
         mov     bx, ax
-        and     bx, 1
+        and     bx, 3                   ; Tandy 4-bank interleave
+        shr     ax, 1
         shr     ax, 1
         mov     cx, 160
-        mul     cx
-        or      bx, bx
-        jz      .done
-        add     ax, SPR_T
-.done:  pop     dx
+        mul     cx                      ; (line/4)*160
+        mov     cl, 13
+        shl     bx, cl                  ; bank * 2000h
+        add     ax, bx
+        pop     dx
         pop     cx
         pop     bx
         ret
@@ -54,9 +55,15 @@ vid_clear:
         mov     ax, cs
         mov     es, ax
         pop     ax
+        mov     cl, al                  ; doubled nibble: (c<<4)|c
+        shl     al, 1
+        shl     al, 1
+        shl     al, 1
+        shl     al, 1
+        or      al, cl
         mov     ah, al
         mov     di, SHADOW
-        mov     cx, 8192
+        mov     cx, 16384
         rep     stosw
         pop     cx
         pop     di
@@ -73,7 +80,7 @@ vid_flip:
         mov     es, ax
         mov     si, SHADOW
         xor     di, di
-        mov     cx, 8192
+        mov     cx, 16384
         rep     movsw
         pop     cx
         pop     si
@@ -86,6 +93,12 @@ vid_flip:
 ;      lines, 16 bytes per row). CX = tile column. DX = tile row.
 ; A tile's top always lands on an even scanline (ty*16), so even bitmap rows
 ; map to bank 0 and odd rows to bank 1 — exactly how genassets lays them out.
+; ---------------------------------------------------------------- blit tile
+; BX = tile bitmap (16 rows x 16 bytes, sequential), CX = tile column,
+; DX = tile row. Destination scanline for tile row i is ty*16+i, which lands
+; in Tandy bank (line and 3) at (line/4)*160 — line_off handles the mapping.
+bt_col8 dw 0
+bt_ty   dw 0
 blit_tile:
         push    bp
         push    di
@@ -93,32 +106,27 @@ blit_tile:
         push    cx
         push    dx
         push    bx
-        mov     ax, dx                  ; ty
+        mov     ax, cx
         shl     ax, 1
         shl     ax, 1
-        shl     ax, 1                   ; ty*8
-        mov     dx, 160
-        mul     dx                      ; ax = ty*1280
-        shl     cx, 1
-        shl     cx, 1
-        shl     cx, 1                   ; col*8 bytes
-        add     ax, cx
-        add     ax, SHADOW
-        mov     di, ax                  ; even dst
-        add     ax, SPR_T
-        mov     bp, ax                  ; odd dst
-        mov     si, bx                  ; bitmap
-        mov     cx, 8                   ; row pairs
+        shl     ax, 1
+        mov     [bt_col8], ax           ; col*8 bytes
+        mov     [bt_ty], dx
+        mov     si, bx
+        mov     cx, 16                  ; 16 tile rows
 .tloop:
         push    cx
+        mov     ax, [bt_ty]
+        shl     ax, 4
+        mov     dx, 16
+        sub     dx, cx
+        add     ax, dx                  ; line = ty*16 + row
+        call    line_off
+        add     ax, SHADOW
+        add     ax, [bt_col8]
+        mov     di, ax
         mov     cx, 8
-        rep     movsw                   ; 16 bytes -> even scanline
-        xchg    di, bp
-        mov     cx, 8
-        rep     movsw                   ; next 16 -> odd scanline
-        xchg    di, bp
-        add     di, 144                 ; advance one scanline (160-16)
-        add     bp, 144
+        rep     movsw                   ; 16 bytes -> scanline
         pop     cx
         loop    .tloop
         pop     bx

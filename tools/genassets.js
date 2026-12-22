@@ -34,16 +34,10 @@ function emitTiles(rows, label) { // rows: array of strings 16 chars wide, '.' =
 // tiles are OPAQUE: transparent nibbles in tile art render as color 0 (black)
 function emitTile(rows, label) {
   const packed = pack4bpp(rows.map(r => r.padEnd(16, '.').slice(0, 16)));
-  const even = packed.filter((_, i) => i % 2 === 0), odd = packed.filter((_, i) => i % 2 === 1);
-  let s = `${label}:\n`;
-  const emitBlock = (blk, note) => {
-    s += `  ; ${note}\n`;
-    blk.forEach(pairs => {
-      s += '  db ' + pairs.map(([hi, lo]) => '0x' + (((hi ?? 0) << 4) | (lo ?? 0)).toString(16).padStart(2, '0')).join(',') + '\n';
-    });
-  };
-  emitBlock(even, 'tile rows 0,2,4..14 (video bank 0)');
-  emitBlock(odd, 'tile rows 1,3,5..15 (video bank 1)');
+  let s = `${label}:\n`;                 // sequential rows: 16 bytes per row, opaque
+  packed.forEach(pairs => {
+    s += '  db ' + pairs.map(([hi, lo]) => '0x' + (((hi ?? 0) << 4) | (lo ?? 0)).toString(16).padStart(2, '0')).join(',') + '\n';
+  });
   return s + '\n';
 }
 
@@ -376,13 +370,23 @@ function emitMaps() {
       for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (map[y][x] === ch) out.push([x * 16, y * 16]);
       return out;
     };
-    const list = (ch, label) => {
+    // crystals/hearts/checkpoints: 2 words each, read in place
+    const list2 = (ch, label) => {
       const pts = grab(ch);
       s += `${label}_C${li + 1} dw ${pts.length}\n${label}${li + 1}:\n` +
         pts.map(p => `  dw ${p[0]},${p[1]}`).join('\n') + (pts.length ? '\n' : '\n');
     };
-    list('c', 'CRYST'); list('s', 'SLIME'); list('M', 'PLATH'); list('V', 'PLATV');
-    list('k', 'CKPT'); list('h', 'HEART');
+    // slimes: 4 words each (x, y in 8.8 fixed, vx = +1.35, anim 0) — copied at load
+    const sl = grab('s');
+    s += `SLIME_C${li + 1} dw ${sl.length}\nSLIME${li + 1}:\n` +
+      sl.map(p => `  dw (${p[0]}*16),(${p[1]}*16),22,0`).join('\n') + (sl.length ? '\n' : '\n');
+    // platforms: 4 words each (ox, oy, type 0=H/1=V, phase 0)
+    const ph = grab('M'), pv = grab('V');
+    s += `PLATH_C${li + 1} dw ${ph.length}\nPLATH${li + 1}:\n` +
+      ph.map(p => `  dw ${p[0]},${p[1]},0,0`).join('\n') + (ph.length ? '\n' : '\n');
+    s += `PLATV_C${li + 1} dw ${pv.length}\nPLATV${li + 1}:\n` +
+      pv.map(p => `  dw ${p[0]},${p[1]},1,0`).join('\n') + (pv.length ? '\n' : '\n');
+    list2('c', 'CRYST'); list2('k', 'CKPT'); list2('h', 'HEART');
     const sp = grab('@')[0] || [32, 100], fl = grab('F')[0] || null;
     s += `SPAWN${li + 1} dw ${sp[0] + 3},${sp[1] + 1}\nFLAG${li + 1} dw ${fl ? fl[0] : -1},${fl ? fl[1] : 0}\n`;
     s += `MUSIC${li + 1} db ${li === 0 ? '0' : '1'}     ; 0=overworld 1=underground\n`;

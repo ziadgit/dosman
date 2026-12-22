@@ -3,13 +3,13 @@
 ; velocities scale x3 and accelerations x9.
 
 ; ---- tunables (8.8 fixed) ----
-P_ACC    equ 0x0133              ; run accel 1.2
-P_MAX    equ 0x06E7              ; max run 6.9
-P_JUMP   equ 0x13CC              ; jump -19.8
-P_GRAV   equ 0x036C              ; 3.42
-P_GRAVH  equ 0x01FA              ; 1.98 while rising + holding jump
-P_MAXF   equ 0x1200              ; max fall 18
-SPEED    equ 0x0159              ; slime 1.35
+P_ACC    equ 19                  ; run accel 1.2 (12.4 fixed)
+P_MAX    equ 110                 ; max run 6.9
+P_JUMP   equ -317                ; jump -19.8
+P_GRAV   equ 55                  ; 3.42
+P_GRAVH  equ 32                  ; 1.98 while rising + holding jump
+P_MAXF   equ 288                 ; max fall 18
+SPEED    equ 22                  ; slime 1.35
 PL_STEP  equ 8                   ; platform phase step per frame
 PL_AMPL  equ 28                  ; +/- px, horizontal plats
 PLV_MID  equ 40                  ; vertical plat center above origin
@@ -152,12 +152,12 @@ move_player:
         test    ax, ax
         jz      .vert
         mov     di, [PY]
-        sar     di, 8                   ; y0 row
+        sar     di, 4                   ; y0 row
         mov     bp, [PY]
-        add     bp, (PH-1)*256
-        sar     bp, 8                   ; y1 row
+        add     bp, (PH-1)*16
+        sar     bp, 4                   ; y1 row
         mov     ax, [PX]
-        sar     ax, 8                   ; x int
+        sar     ax, 4                   ; x int
         test    word [MV_DX], 8000h
         jnz     .left
         add     ax, PW-1
@@ -177,12 +177,12 @@ move_player:
         jmp     .vert
 .hclampr:
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         add     ax, PW-1
         shr     ax, 4
         shl     ax, 4
         sub     ax, PW
-        shl     ax, 8                   ; px = (tx*16 - PW) << 8
+        shl     ax, 4                   ; px = (tx*16 - PW) << 8
         mov     [PX], ax
         mov     word [VX], 0
         jmp     .vert
@@ -203,11 +203,11 @@ move_player:
         jmp     .vert
 .hclampl:
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         shr     ax, 4
         add     ax, 1
         shl     ax, 4
-        shl     ax, 8                   ; px = ((tx+1)*16) << 8
+        shl     ax, 4                   ; px = ((tx+1)*16) << 8
         mov     [PX], ax
         mov     word [VX], 0
 .vert:
@@ -220,16 +220,16 @@ move_player:
         test    bp, 8000h
         jnz     .up
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         inc     ax
         mov     di, ax                  ; x0
         mov     ax, [PX]
-        add     ax, (PW-2)*256
-        sar     ax, 8
+        add     ax, (PW-2)*16
+        sar     ax, 4
         mov     bp, ax                  ; x1
         mov     ax, [PY]
-        add     ax, PH*256
-        sar     ax, 8
+        add     ax, PH*16
+        sar     ax, 4
         shr     ax, 4                   ; leading row
         mov     si, ax
         mov     dx, di
@@ -246,27 +246,27 @@ move_player:
         jmp     .done
 .vland:
         mov     ax, [PY]
-        add     ax, PH*256
-        sar     ax, 8
+        add     ax, PH*16
+        sar     ax, 4
         shr     ax, 4
         shl     ax, 4
         sub     ax, PH
-        shl     ax, 8                   ; py = (ty*16 - PH) << 8
+        shl     ax, 4                   ; py = (ty*16 - PH) << 8
         mov     [PY], ax
         mov     word [VY], 0
         mov     byte [ONGRD], 1
         jmp     .done
 .up:
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         inc     ax
         mov     di, ax
         mov     ax, [PX]
-        add     ax, (PW-2)*256
-        sar     ax, 8
+        add     ax, (PW-2)*16
+        sar     ax, 4
         mov     bp, ax
         mov     ax, [PY]
-        sar     ax, 8
+        sar     ax, 4
         shr     ax, 4                   ; leading row
         mov     si, ax
         mov     dx, di
@@ -283,11 +283,12 @@ move_player:
         jmp     .done
 .vhead:
         mov     ax, [PY]
-        sar     ax, 8
-        shr     ax, 4
-        add     ax, 1
+        cmp     ax, 0
+        jge     .vh2
+        xor     ax, ax                  ; ceiling: never rise above the screen top
+        mov     word [VY], 0
+.vh2:
         shl     ax, 4
-        shl     ax, 8                   ; py = ((ty+1)*16) << 8
         mov     [PY], ax
         mov     word [VY], 0
 .done:
@@ -335,7 +336,7 @@ plat_tick:
         mov     dx, PL_AMPL
         imul    dx                      ; dx:ax = sin*28
         mov     ax, dx
-        shl     ax, 8                   ; fixed
+        shl     ax, 4                   ; fixed
         mov     dx, ax                  ; dx
         mov     ax, [si]
         add     ax, dx
@@ -350,7 +351,7 @@ plat_tick:
         mov     dx, PLV_AMPL
         imul    dx
         mov     ax, dx
-        shl     ax, 8
+        shl     ax, 4
         mov     dx, ax
         mov     ax, [si+2]
         sub     ax, PLV_MID
@@ -369,6 +370,7 @@ plat_tick:
 
 ; ------------------------------------------------------------- player tick
 player_tick:
+        cld
         ; horizontal input
         mov     ax, [VX]
         cmp     byte [KEYL], 0
@@ -444,7 +446,7 @@ player_tick:
 .nojump:
         cmp     byte [KEYJ], 0
         jne     .grav
-        cmp     word [VY], -0x600
+        cmp     word [VY], -96
         jge     .grav
         mov     word [VY], -0x600
 .grav:
@@ -478,7 +480,7 @@ player_tick:
         test    ax, 8000h
         js      .rpnext
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         cmp     bx, [si]
         jl      .rpnext
         mov     ax, [si]
@@ -486,7 +488,7 @@ player_tick:
         cmp     bx, ax
         jg      .rpnext
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, PH
         mov     ax, [si+2]              ; ply
         sub     bx, ax
@@ -496,7 +498,7 @@ player_tick:
         jg      .rpnext
         mov     ax, [si+2]
         sub     ax, PH
-        shl     ax, 8
+        shl     ax, 4
         mov     [PY], ax
         mov     word [VY], 0
         mov     byte [ONGRD], 1
@@ -508,7 +510,7 @@ player_tick:
 .ridone:
         ; camera never leaves the player behind (left edge)
         mov     ax, [CAMX]
-        shl     ax, 8
+        shl     ax, 4
         cmp     [PX], ax
         jge     .noedge
         mov     [PX], ax
@@ -518,23 +520,23 @@ player_tick:
 .noedge:
         ; spike overlap -> death (body box x+2..x+PW-3, y+6..y+PH-1)
         mov     ax, [PY]
-        sar     ax, 8
+        sar     ax, 4
         add     ax, 6
         shr     ax, 4
         mov     dx, ax                  ; ty0
         mov     ax, [PY]
-        add     ax, (PH-1)*256
-        sar     ax, 8
+        add     ax, (PH-1)*16
+        sar     ax, 4
         shr     ax, 4
         mov     si, ax                  ; ty1
         mov     ax, [PX]
-        add     ax, (PW-3)*256
-        sar     ax, 8
+        add     ax, (PW-3)*16
+        sar     ax, 4
         shr     ax, 4
         mov     bp, ax                  ; tx1
 .sprow:
         mov     di, [PX]
-        sar     di, 8
+        sar     di, 4
         add     di, 2
         shr     di, 4                   ; tx0
 .spcol:
@@ -549,7 +551,7 @@ player_tick:
         cmp     dx, si
         jbe     .sprow
         ; fell off the world
-        cmp     word [PY], (H+40)*256
+        cmp     word [PY], (H+40)*16
         jl      .ok
         jmp     .die
 .ok:
@@ -579,7 +581,7 @@ player_tick:
 ; ------------------------------------------------------------- camera
 camera_follow:
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         add     ax, 5
         sub     ax, 140                 ; target
         cmp     ax, 0
@@ -630,11 +632,11 @@ slime_tick:
         inc     word [si+6]             ; anim
         ; wall ahead at mid-body height?
         mov     dx, [si+2]
-        sar     dx, 8
+        sar     dx, 4
         add     dx, 5
         sar     dx, 4                   ; ty
         mov     ax, [si]
-        sar     ax, 8
+        sar     ax, 4
         mov     cx, [si+4]
         cmp     cx, 0
         jl      .swl
@@ -649,11 +651,11 @@ slime_tick:
         jnz     .sflip
         ; no floor ahead? (one tile below mid height)
         mov     dx, [si+2]
-        sar     dx, 8
+        sar     dx, 4
         add     dx, 16
         sar     dx, 4
         mov     ax, [si]
-        sar     ax, 8
+        sar     ax, 4
         mov     cx, [si+4]
         cmp     cx, 0
         jl      .fwl
@@ -683,15 +685,17 @@ slime_tick:
 ; ------------------------------------------------- player vs slime hits
 ; IN: SI = slime entry, DI = dead flag. Reads player globals only.
 slime_hit:
+        cmp     byte [cs:CAPTURE], 0
+        jne     .ret
         cmp     byte [di], 0
         jne     .ret
         ; horizontal overlap
         mov     ax, [PX]
-        sar     ax, 8                   ; player left
+        sar     ax, 4                   ; player left
         mov     bx, ax
         add     bx, PW                  ; player right
         mov     cx, [si]
-        sar     cx, 8                   ; slime left
+        sar     cx, 4                   ; slime left
         cmp     bx, cx
         jle     .ret
         mov     dx, cx
@@ -700,24 +704,24 @@ slime_hit:
         jge     .ret
         ; vertical overlap
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, PH                  ; player bottom
         mov     cx, [si+2]
-        sar     cx, 8                   ; slime top
+        sar     cx, 4                   ; slime top
         cmp     bx, cx
         jle     .ret
         mov     dx, cx
         add     dx, 10                  ; slime bottom
         mov     ax, [PY]
-        sar     ax, 8                   ; player top
+        sar     ax, 4                   ; player top
         cmp     ax, dx
         jge     .ret
         ; stomp? falling fast and feet near the slime top
         mov     ax, [VY]
-        cmp     ax, 0x0300
+        cmp     ax, 48
         jl      .hurt
         mov     ax, [PY]
-        sar     ax, 8
+        sar     ax, 4
         add     ax, PH
         sub     ax, cx
         cmp     ax, 8
@@ -733,6 +737,8 @@ slime_hit:
         call    sfx_event
         ret
 .hurt:
+        cmp     byte [cs:CAPTURE], 0
+        jne     .ret                    ; capture mode: no interaction at all
         mov     byte [STATE], 2
         mov     word [STATE_T], 0
         mov     al, 11
@@ -758,7 +764,7 @@ pick_tick:
         jne     .ctnext
         mov     ax, [si]                ; crystal x
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, 5
         sub     ax, bx
         jns     .ct1
@@ -769,7 +775,7 @@ pick_tick:
         mov     ax, [si+2]
         add     ax, 3
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, 7
         sub     ax, bx
         jns     .ct2
@@ -804,7 +810,7 @@ pick_tick:
         jne     .hnext
         mov     ax, [si]
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, 5
         sub     ax, bx
         jns     .h1
@@ -815,7 +821,7 @@ pick_tick:
         mov     ax, [si+2]
         add     ax, 4
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, 7
         sub     ax, bx
         jns     .h2
@@ -854,7 +860,7 @@ pick_tick:
         jne     .knext
         mov     ax, [si]
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         sub     ax, bx
         jns     .k1
         neg     ax
@@ -863,7 +869,7 @@ pick_tick:
         jg      .knext
         mov     ax, [si+2]
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         sub     ax, bx
         jns     .k2
         neg     ax
@@ -896,20 +902,20 @@ pick_tick:
         je      .fdone
         mov     ax, [si]
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, PW
         sub     ax, bx
         cmp     ax, 4
         jg      .fdone
         mov     ax, [si]
         mov     bx, [PX]
-        sar     bx, 8
+        sar     bx, 4
         sub     ax, bx
         cmp     ax, -12
         jl      .fdone
         mov     ax, [si+2]
         mov     bx, [PY]
-        sar     bx, 8
+        sar     bx, 4
         add     bx, PH
         sub     ax, bx
         cmp     ax, 0
@@ -945,11 +951,11 @@ pick_tick:
 ; ------------------------------------------------------------- death tick
 death_tick:                     ; STATE 2
         inc     word [STATE_T]
-        mov     ax, 0x02B3              ; fall away
+        mov     ax, 43              ; fall away 2.7
         add     [VY], ax
-        cmp     word [VY], 0x1500
+        cmp     word [VY], 336
         jle     .d1
-        mov     word [VY], 0x1500
+        mov     word [VY], 336
 .d1:
         add     [PY], ax
         cmp     word [STATE_T], 27
@@ -960,10 +966,10 @@ death_tick:                     ; STATE 2
         ; respawn
         mov     byte [STATE], 1
         mov     ax, [RESPX]
-        shl     ax, 8
+        shl     ax, 4
         mov     [PX], ax
         mov     ax, [RESPY]
-        shl     ax, 8
+        shl     ax, 4
         mov     [PY], ax
         mov     word [VX], 0
         mov     word [VY], 0
@@ -994,6 +1000,11 @@ clear_tick:                     ; STATE 3
 
 ; ------------------------------------------------------------- load level
 load_level:
+        cld
+        push    ax
+        mov     ax, cs
+        mov     es, ax
+        pop     ax
         cmp     byte [LEVEL], 0
         je      .one
         ; level 2
@@ -1001,22 +1012,22 @@ load_level:
         mov     ax, [MAP2+1]
         mov     [map_cols], ax
         mov     byte [map_rows], 12
-        mov     ax, CRYST_C2
+        mov     ax, [CRYST_C2]
         mov     [cryst_n], ax
         mov     word [cryst_p], CRYST2
-        mov     ax, SLIME_C2
+        mov     ax, [SLIME_C2]
         mov     [slime_n], ax
         mov     word [slime_p], SLIME2
-        mov     ax, PLATH_C2
+        mov     ax, [PLATH_C2]
         mov     [plath_n], ax
         mov     word [plath_p], PLATH2
-        mov     ax, PLATV_C2
+        mov     ax, [PLATV_C2]
         mov     [platv_n], ax
         mov     word [platv_p], PLATV2
-        mov     ax, CKPT_C2
+        mov     ax, [CKPT_C2]
         mov     [ckpt_n], ax
         mov     word [ckpt_p], CKPT2
-        mov     ax, HEART_C2
+        mov     ax, [HEART_C2]
         mov     [heart_n], ax
         mov     word [heart_p], HEART2
         mov     ax, [SPAWN2]
@@ -1032,22 +1043,22 @@ load_level:
         mov     ax, [MAP1+1]
         mov     [map_cols], ax
         mov     byte [map_rows], 12
-        mov     ax, CRYST_C1
+        mov     ax, [CRYST_C1]
         mov     [cryst_n], ax
         mov     word [cryst_p], CRYST1
-        mov     ax, SLIME_C1
+        mov     ax, [SLIME_C1]
         mov     [slime_n], ax
         mov     word [slime_p], SLIME1
-        mov     ax, PLATH_C1
+        mov     ax, [PLATH_C1]
         mov     [plath_n], ax
         mov     word [plath_p], PLATH1
-        mov     ax, PLATV_C1
+        mov     ax, [PLATV_C1]
         mov     [platv_n], ax
         mov     word [platv_p], PLATV1
-        mov     ax, CKPT_C1
+        mov     ax, [CKPT_C1]
         mov     [ckpt_n], ax
         mov     word [ckpt_p], CKPT1
-        mov     ax, HEART_C1
+        mov     ax, [HEART_C1]
         mov     [heart_n], ax
         mov     word [heart_p], HEART1
         mov     ax, [SPAWN1]
@@ -1078,6 +1089,8 @@ load_level:
         mov     di, E_SLIME
         mov     cx, [slime_n]
         shl     cx, 2                   ; 4 words each
+        mov     cx, [slime_n]
+        shl     cx, 2
         jcxz    .nos
         rep     movsw
 .nos:
@@ -1111,10 +1124,10 @@ load_level:
         mov     [plat_n], ax
         ; player at spawn
         mov     ax, [RESPX]
-        shl     ax, 8
+        shl     ax, 4
         mov     [PX], ax
         mov     ax, [RESPY]
-        shl     ax, 8
+        shl     ax, 4
         mov     [PY], ax
         mov     word [VX], 0
         mov     word [VY], 0
@@ -1135,3 +1148,14 @@ reset_slimes:
         xor     al, al
         rep     stosb
         ret
+
+SGF     db 'SG.RAW', 0
+SHF     db 'SH.RAW', 0
+SVALF   db 'SVAL.RAW', 0
+SH0F    db 'SH0.RAW', 0
+SH1F    db 'SH1.RAW', 0
+SH2F    db 'SH2.RAW', 0
+SJF     db 'SJ.RAW', 0
+SKF     db 'SK.RAW', 0
+SLF     db 'SL.RAW', 0
+

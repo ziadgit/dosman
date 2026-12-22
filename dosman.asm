@@ -11,6 +11,9 @@
 ; shadow buffer to DOSCAP.RAW and exits — headless regression testing.
 ; Otherwise: ESC quits, M mutes, R restarts the level.
 
+org 100h
+        jmp     main            ; .COM entry point is the first byte!
+
 %include "gen/tiles.inc"
 %include "gen/sprites.inc"
 %include "gen/music.inc"
@@ -34,6 +37,10 @@ mute_on db 0
 old09   dw 0, 0
 RTICK   dw 0
 CAPT_T  dw 0
+TF      db 'TPROG.RAW', 0
+TBUF    db 24 dup (0)
+SBUF2   db 16 dup (42h)
+
 
 main:
         cld
@@ -49,6 +56,7 @@ main:
         mov     ax, cs
         mov     [es:9*4+2], ax
         sti
+        cld                     ; BIOS int 10h may leave DF set
         call    vid_init
         mov     ax, cs
         mov     es, ax
@@ -66,8 +74,57 @@ main:
         mov     byte [STATE], 0         ; title
         mov     bx, SONG_TITLE
         call    music_play
+; ---- CAPTURE mode: no timing dependency — run N logic ticks and dump
+        cmp     byte [CAPTURE], 0
+        je      .nocap2
+.caplp:
+        call    logic_tick
+        inc     word [CAPT_T]
+        test    word [CAPT_T], 7
+        jnz     .capnob
+        push    ax
+        mov     ax, [CAPT_T]
+        mov     [TBUF], ax
+        mov     al, [STATE]
+        mov     [TBUF+2], al
+        mov     al, [ONGRD]
+        mov     [TBUF+3], al
+        mov     ax, [PX]
+        sar     ax, 4
+        mov     [TBUF+4], ax
+        mov     ax, [PY]
+        sar     ax, 4
+        mov     [TBUF+6], ax
+        mov     ax, [VY]
+        sar     ax, 4
+        mov     [TBUF+8], ax
+        mov     ax, [PLOC+2]
+        mov     [TBUF+10], ax           ; PLOC[0].ply
+        mov     ax, [PLOC+10]
+        mov     [TBUF+12], ax           ; PLOC[1].ply
+        mov     ax, [E_PLAT+2]
+        mov     [TBUF+14], ax           ; E_PLAT[0].oy
+        mov     ax, [E_PLAT+10]
+        mov     [TBUF+16], ax           ; E_PLAT[1].oy
+        mov     ax, [plat_n]
+        mov     [TBUF+18], ax
+        mov     ax, [plath_n]
+        mov     [TBUF+20], ax
+        mov     dx, TF
+        mov     cx, 22
+        mov     si, TBUF
+        call    dump_file
+        pop     ax
+.capnob:
+        cmp     word [CAPT_T], 400
+        jb      .caplp
+        call    render_frame
+        call    dump_capture
+        call    restore_int9
+        mov     ax, 4C00h
+        int     21h
+.nocap2:
 .loop:
-        mov     dx, 3DAh
 .v1:    in      al, dx
         test    al, 8
         jnz     .v1                     ; wait retrace to end
@@ -162,8 +219,27 @@ int9_hook:
         jmp     far [old09]
 
 ; ---------------------------------------------------------------- logic
+
+; dbg: write AL to the Bochs E9h debug console (staging logs it)
+dbg_out:
+        push    ax
+        push    dx
+        mov     dx, 0E9h
+        out     dx, al
+        pop     dx
+        pop     ax
+        ret
 logic_tick:
+        cld                     ; defensive: DF may be set by BIOS/DOS
+        push    ax
+        mov     ax, cs
+        mov     es, ax
+        pop     ax
+        mov     al, 'T'
+        call    dbg_out
         call    sfx_tick
+        mov     al, 't'
+        call    dbg_out
         cmp     byte [STATE], 0
         je      .title
         cmp     byte [STATE], 1
@@ -197,8 +273,14 @@ logic_tick:
 .t1:
         jmp     .common
 .play:
+        mov     al, 'P'
+        call    dbg_out
         call    plat_tick
+        mov     al, 'p'
+        call    dbg_out
         call    player_tick
+        mov     al, 'q'
+        call    dbg_out
         cmp     byte [STATE], 1
         jne     .common
         call    slime_tick
@@ -244,7 +326,11 @@ logic_tick:
         call    music_play
         jmp     .common
 .common:
+        mov     al, 'M'
+        call    dbg_out
         call    music_tick
+        mov     al, 'm'
+        call    dbg_out
         cmp     byte [KEYESC], 0
         je      .k1
         call    restore_int9
@@ -273,6 +359,11 @@ logic_tick:
 
 ; ---------------------------------------------------------------- render
 render_frame:
+        cld
+        push    ax
+        mov     ax, cs
+        mov     es, ax
+        pop     ax
         cmp     byte [STATE], 0
         je      .rtitle
         cmp     byte [STATE], 4
@@ -639,7 +730,7 @@ draw_entities_2:
         cmp     byte [di], 0
         jne     .senext
         mov     ax, [si]
-        sar     ax, 8
+        sar     ax, 4
         sub     ax, [CAMX16]
         cmp     ax, -16
         jl      .senext
@@ -654,7 +745,7 @@ draw_entities_2:
 .seok:
         shr     cx, 1
         mov     dx, [si+2]
-        sar     dx, 8
+        sar     dx, 4
         add     dx, 4
         mov     ax, [si+6]
         and     ax, 20h
@@ -683,7 +774,7 @@ draw_player:
         ret                             ; death blink
 .pn1:
         mov     ax, [PX]
-        sar     ax, 8
+        sar     ax, 4
         sub     ax, [CAMX16]
         cmp     ax, -16
         jl      .pd
@@ -698,7 +789,7 @@ draw_player:
 .pok:
         shr     cx, 1
         mov     dx, [PY]
-        sar     dx, 8
+        sar     dx, 4
         cmp     byte [ONGRD], 0
         jne     .pgr
         mov     ax, 2*4                 ; SPR_JUMP block
@@ -838,19 +929,38 @@ hud_lvl   db 'L', 0
 hud_dig   db '1', 0
 
 ; ---- capture dump ----
-CAPF    db 'DOSCAP.RAW', 0
-dump_capture:
-        mov     dx, CAPF
-        xor     cx, cx
+; DX = filename ptr, CX = byte count, SI = buffer ptr
+DFL     dw 0
+dump_file:
+        cld
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        mov     [DFL], cx
+        xor     cx, cx                  ; attributes = normal
         mov     ah, 3Ch
-        int     21h
-        jc      .dc
-        mov     bx, ax
-        mov     dx, SHADOW
-        mov     cx, 16384
+        int     21h                     ; create: DX = name
+        jc      .df
+        mov     bx, ax                  ; handle
+        mov     dx, si
+        mov     cx, [DFL]
         mov     ah, 40h
         int     21h
         mov     ah, 3Eh
         int     21h
-.dc:
+.df:
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+CAPF    db 'DOSCAP.RAW', 0
+dump_capture:
+        mov     dx, CAPF
+        mov     cx, 32768
+        mov     si, SHADOW
+        call    dump_file
         ret
