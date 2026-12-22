@@ -3,16 +3,29 @@
 A 2D side-scrolling platformer that *sounds and looks* like it escaped from a
 1987 Tandy 1000.
 
-**This repo now contains two implementations of the same game:**
+**This repo contains two implementations of the same game:**
 
-1. **`dos/` — the real thing: x86 assembly.** A NASM-assembled `DOSMAN.COM`
-   for the Tandy 1000: Tandy video mode 9h (320×200, 16 colors, 32 KB
-   4-bank-interleaved VRAM), the SN76489 programmed register-by-register at
-   I/O port `C0h`, keyboard via an INT 09h hook, and game logic synced to
-   the CRT retrace at ~20 Hz. All sprites/tiles/music/maps are generated
-   into `.inc` files by `tools/genassets.js`.
-2. **The web prototype** (repo root) — a faithful browser simulation used to
-   design the game and tune the physics before porting it to assembly.
+1. **The DOS build** — NASM-assembled 8086 code for the Tandy 1000: video
+   mode 9h (320×200, 16 colors, 32 KB 4-bank-interleaved VRAM), the SN76489
+   programmed at I/O port `C0h`, keyboard via an INT 09h hook, and game logic
+   synced to the CRT retrace at ~20 Hz. All sprites, tiles, music, and maps
+   are generated into `.inc` files by `tools/genassets.js`.
+2. **The web prototype** (repo root) — a browser version used to design the
+   game and tune the physics before the assembly port.
+
+## Screenshots
+
+These screenshots show the **browser prototype** at the Tandy 320×200 pixel
+resolution, scaled up with nearest-neighbor filtering. They are not captures
+of the DOS build.
+
+| Title screen | Green Hills gameplay |
+|---|---|
+| ![DOSMAN title screen](screenshots/dosman-title.png) | ![Green Hills gameplay](screenshots/dosman-gameplay.png) |
+
+### Caverns of Doom
+
+![Caverns of Doom gameplay](screenshots/dosman-caverns.png)
 
 ## The DOS version (the main event)
 
