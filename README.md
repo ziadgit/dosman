@@ -1,29 +1,54 @@
 # DOSMAN — a Tandy 1000-era side-scrolling platformer
 
 A 2D side-scrolling platformer that *sounds and looks* like it escaped from a
-1987 Tandy 1000: chunky 320×200 16-color graphics and a real
-**SN76489** 3-voice square-wave + noise sound chip emulated live in your
-browser — the same chip the Tandy 1000's "3-voice" sound used.
+1987 Tandy 1000.
 
-No frameworks, no build step, no assets. Every graphic is drawn as pixels,
-every sound is synthesized from the chip's registers, and the music is a
-note-by-note sequencer written like a BASIC `SOUND`/`PLAY` listing from 1987.
+**This repo now contains two implementations of the same game:**
 
-## Play it
+1. **`dos/` — the real thing: x86 assembly.** A NASM-assembled `DOSMAN.COM`
+   for the Tandy 1000: Tandy video mode 9h (320×200, 16 colors, 32 KB
+   4-bank-interleaved VRAM), the SN76489 programmed register-by-register at
+   I/O port `C0h`, keyboard via an INT 09h hook, and game logic synced to
+   the CRT retrace at ~20 Hz. All sprites/tiles/music/maps are generated
+   into `.inc` files by `tools/genassets.js`.
+2. **The web prototype** (repo root) — a faithful browser simulation used to
+   design the game and tune the physics before porting it to assembly.
 
-Open `index.html` in any modern browser (double-clicking the file works —
-no server required). Click or press a key once to unlock audio.
+## The DOS version (the main event)
 
 ```
-←/→ or A/D ..... run
-Space / ↑ / W .. jump (variable height: hold to jump higher)
-M .............. mute/unmute the PSG
-R .............. restart level
+dosman.asm     — entry point, INT 09h hook, main loop, state machine, HUD
+video.asm      — mode 9h renderer: line offsets, tile/sprite blitters, text
+music.asm      — SN76489 driver, step sequencer, SFX event queue
+play.asm       — 20 fps physics (12.4 fixed point), player, slimes, pickups
+tools/genassets.js — generates gen/*.inc from pixel art, levels, note data
+tools/cap2png.py   — decodes a captured Tandy frame buffer into a PNG
 ```
 
-Collect all the crystals, bounce on slimes, ride the moving platforms,
-avoid the spikes, and reach the flag. Touch the hazards and you restart
-from the checkpoint — with a suitably mournful three-voice jingle.
+Build and run (requires [NASM](https://www.nasm.us/) and
+[DOSBox](https://dosbox-staging.github.io/)):
+
+```
+nasm -f bin dosman.asm -o DOSMAN.COM
+dosbox -machine tandy -c "mount c ." -c "c:" -c "DOSMAN.COM" -exit
+```
+
+`machine = tandy` matters — DOSBox then emulates the Tandy 1000's video and
+3-voice sound hardware, which is what the program talks to directly.
+
+`DOSMAN.COM C` runs a headless self-test: 400 logic ticks, then dumps the
+frame buffer to `DOSCAP.RAW` (decode with `tools/cap2png.py`). The whole
+rendering pipeline was developed and verified this way without touching a GUI.
+
+Controls: `←`/`→` run, `Space` jump (hold for height), `M` mute, `R` restart,
+`Esc` quit.
+
+## The web prototype
+
+Open `index.html` in any modern browser (double-clicking works — no server
+needed). Same game, same chip: every sound comes from an SN76489 emulated in
+`audio.js`; the soundtrack in `music.js` is the same three-voice arrangement
+the assembly version plays.
 
 ## What makes it "Tandy"
 
@@ -37,31 +62,38 @@ from the checkpoint — with a suitably mournful three-voice jingle.
 
 ## The game
 
-- **World**: side-scrolling levels built from tile maps (16×16 tiles on a
-  40×12.5-screen Tandy canvas).
-- **Enemies**: patrolling slimes (stompable), spike pits, and crumbling
-  timing challenges via moving platforms.
-- **Pickups**: crystals (score) and hearts.
-- **Checkpoint flags** halfway through each level.
+- **World**: side-scrolling levels built from tile maps (16×16 tiles, two
+  levels: *Green Hills* and *Caverns of Doom*).
+- **Enemies**: patrolling slimes (stompable), spike pits, and moving platforms.
+- **Pickups**: crystals (score) and hearts (extra lives).
+- **Checkpoint flags** partway through each level.
 
 ## Repository layout
 
 ```
-index.html    — page shell, canvas setup, scaler, title screen
-audio.js      — SN76489 chip emulation (ScriptProcessor, no dependencies)
-music.js      — step-sequencer + the soundtrack as note data
-levels.js     — tile maps & level definitions
-game.js       — game loop, physics, entities, rendering, SFX
-README.md     — this file
+index.html    — web prototype shell
+audio.js      — SN76489 chip emulation (web)
+music.js      — web step-sequencer + the soundtrack as note data
+levels.js     — tile maps & level definitions (shared source of truth)
+game.js       — web game loop, physics, entities, rendering, SFX
+dosman.asm    — the real thing: 8086 assembly for the Tandy 1000
+video.asm     — Tandy mode 9h renderer (included by dosman.asm)
+music.asm     — SN76489 driver + sequencer (included)
+play.asm      — fixed-point game logic (included)
+gen/*.inc     — generated: tiles, sprites, font, music, maps (do not edit)
+tools/        — asset generator + frame-buffer decoder
+DOSMAN.COM    — assembled DOS binary
 ```
 
-## Why not a real .EXE?
+## Status of the DOS version
 
-This is a faithful *simulation* of the Tandy experience that runs anywhere —
-no DOSBox required. The game logic, tile sizes, palette and chip programming
-are all written as if for the real machine, so a port to actual DOS
-(Open Watcom / Turbo C + direct SN76489 register writes at ports
-`C0h`/`A0h`) is very plausible. Contributions welcome.
+The emulator-verified pieces: video mode 9h setup, the 4-bank VRAM blit,
+tile/sprite rendering, PSG music and SFX, keyboard hook, physics, level load,
+pickup/flag logic — all exercised headlessly through the capture harness.
+Known rough edges at time of writing: HUD text has gaps, a couple of entity
+draws can paint stray pixels, and the game has been verified in DOSBox but not
+yet on real Tandy hardware. Issues and PRs welcome — especially a screenshot
+from real iron.
 
 ## License
 
