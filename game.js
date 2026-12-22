@@ -6,7 +6,7 @@ const TILE = 16, W = 320, H = 200, ROWS_VISIBLE = 12, YOFF = (H - ROWS_VISIBLE *
 const TANDY = ['#000000', '#0000AA', '#00AA00', '#00AAAA', '#AA0000', '#AA00AA', '#AA5500', '#AAAAAA',
                '#555555', '#5555FF', '#55FF55', '#55FFFF', '#FF5555', '#FF55FF', '#FFFF55', '#FFFFFF'];
 const THEMES = [
-  { sky: 8, hill: 2, hill2: 10, ground: 6, dirt: 4, brick: 12 },   // GREEN HILLS
+  { sky: 9, hill: 2, hill2: 10, ground: 2, dirt: 6, brick: 12 },   // GREEN HILLS: blue sky, grass tops, brown dirt
   { sky: 0, hill: 1, hill2: 1, ground: 8, dirt: 8, brick: 5 },     // CAVERNS
 ];
 
@@ -356,10 +356,14 @@ let acc = 0, last = 0, mutedShown = 0;
 function audioStart() { PSG.resume(); }
 
 function step() {
+  doStep();
+  keys.M_P = keys.E_P = keys.RST_P = keys.J_P = false;   // one-frame press flags, cleared after the step consumed them
+}
+
+function doStep() {
   frame++;
   sfxUpdate();
   if (keys.M_P) { mutedShown = PSG.toggleMute() ? 90 : 0; }
-  keys.M_P = keys.E_P = false;
 
   if (state === 'title') {
     if (!MUSIC.playing) MUSIC.play('title');
