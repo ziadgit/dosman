@@ -298,20 +298,27 @@ const SONGS = {
 function emitMusic() {
   let s = '';
   for (const [name, sng] of Object.entries(SONGS)) {
-    const n = sng.lead.length;
+    const pad = (arr, n) => { while (arr.length < n) arr.push('.'); return arr; };
+    const n = Math.max(sng.lead.length, sng.bass.length, sng.arp.length, sng.drums.length);
+    pad(sng.lead, n); pad(sng.bass, n); pad(sng.arp, n); pad(sng.drums, n);
     s += `SONG_${name.toUpperCase()}:\n`;
-    s += `  db ${Math.round(20 * 30 / sng.bpm)}        ; frames per 1/8 note @20fps\n`;
-    s += `  dw ${n}        ; steps\n`;
+    s += `  db ${Math.round(20 * 30 / sng.bpm)},0    ; frames per 1/8 note @20fps, pad\n`;
+    s += `  dw ${n}\n`;
+    s += `  dw ${name.toUpperCase()}_LEAD - SONG_${name.toUpperCase()}\n`;
+    s += `  dw ${name.toUpperCase()}_BASS - SONG_${name.toUpperCase()}\n`;
+    s += `  dw ${name.toUpperCase()}_ARP - SONG_${name.toUpperCase()}\n`;
+    s += `  dw ${name.toUpperCase()}_VOLS - SONG_${name.toUpperCase()}\n`;
     const emitVoice = (arr, which) => {
-      s += `  ; ${which}\n`;
+      s += `${name.toUpperCase()}_${which}:\n`;
       arr.forEach(tok => {
         if (tok === '.') s += '  dw 0\n';
         else { const p = PERIOD(NOTE_FREQ(tok)); s += `  dw 0x${(p & 0x3FF).toString(16).padStart(3, '0')}  ; ${tok}\n`; }
       });
     };
-    emitVoice(sng.lead, 'lead periods');
-    emitVoice(sng.bass, 'bass periods');
-    emitVoice(sng.arp, 'arp periods');
+    emitVoice(sng.lead, 'LEAD');
+    emitVoice(sng.bass, 'BASS');
+    emitVoice(sng.arp, 'ARP');
+    s += `${name.toUpperCase()}_VOLS:\n`;
     const vol = (tok, v) => tok === '.' ? 15 : 15 - v; // attenuation: 15 = silent
     s += '  ; volumes lead/bass/arp, then noise ctl,vol\n';
     for (let i = 0; i < n; i++) {
@@ -323,6 +330,21 @@ function emitMusic() {
       s += `  db ${vol(sng.lead[i], 4)},${vol(sng.bass[i], 5)},${vol(sng.arp[i], 7)},0x${ctl.toString(16)},${nv}\n`;
     }
     s += '\n';
+  }
+  // standalone periods for SFX sweeps / jingle notes
+  const consts = { P220: 220, P660: 660, P160: 160, P60: 60, P400: 400, P300: 300, P45: 45,
+    P_B5: NOTE_FREQ('B5'), P_E6: NOTE_FREQ('E6'), P_G5: NOTE_FREQ('G5'), P_C6: NOTE_FREQ('C6'),
+    P_E5: NOTE_FREQ('E5'), P_A5: NOTE_FREQ('A5'), P_C5: NOTE_FREQ('C5'), P_A4: NOTE_FREQ('A4'),
+    P_G6: NOTE_FREQ('G6'), P_C7: NOTE_FREQ('C7') };
+  for (const [n, f] of Object.entries(consts)) {
+    const p = PERIOD(f);
+    s += `${n} dw 0x${(p & 0x3FF).toString(16)}  ; ${f.toFixed(0)} Hz\n`;
+  }
+  // one octave below: half the frequency
+  for (const [base, f] of Object.entries({ C5: NOTE_FREQ('C5'), E5: NOTE_FREQ('E5'), G5: NOTE_FREQ('G5'),
+    C6: NOTE_FREQ('C6'), E6: NOTE_FREQ('E6'), G6: NOTE_FREQ('G6'), C7: NOTE_FREQ('C7') })) {
+    const p = PERIOD(f / 2);
+    s += `P2_${base} dw 0x${(p & 0x3FF).toString(16)}  ; ${(f / 2).toFixed(0)} Hz\n`;
   }
   return s;
 }
