@@ -38,7 +38,7 @@ old09   dw 0, 0
 RTICK   dw 0
 CAPT_T  dw 0
 TF      db 'TPROG.RAW', 0
-TBUF    db 24 dup (0)
+TBUF    db 32 dup (0)
 SBUF2   db 16 dup (42h)
 
 
@@ -110,8 +110,20 @@ main:
         mov     [TBUF+18], ax
         mov     ax, [plath_n]
         mov     [TBUF+20], ax
+        mov     ax, [map_ptr]
+        mov     [TBUF+22], ax
+        mov     si, [map_ptr]
+        add     si, 9*128
+        mov     di, TBUF+24
+        mov     cx, 8
+.mcp:
+        mov     al, [si]
+        mov     [di], al
+        inc     si
+        inc     di
+        loop    .mcp
         mov     dx, TF
-        mov     cx, 22
+        mov     cx, 32
         mov     si, TBUF
         call    dump_file
         pop     ax
@@ -486,6 +498,7 @@ t_copy   db '(C) 1987 DOSMAN SOFTWARE', 0
 
 ; ---- tiles ----
 CAMX16  dw 0
+EPTR    dw 0
 C0      dw 0
 TROW    dw 0
 TCOL    dw 0
@@ -542,6 +555,7 @@ draw_entities:
         cmp     word [RIDECT], 0
         je      .pe2
         dec     word [RIDECT]
+        mov     [EPTR], si
         mov     ax, [si]
         sub     ax, [CAMX16]
         cmp     ax, -48
@@ -554,6 +568,7 @@ draw_entities:
         mov     bp, 8
         mov     al, 8
         call    draw_rect
+        mov     si, [EPTR]
 .penext:
         add     si, 8
         jmp     .pe
@@ -651,6 +666,7 @@ draw_entities_2:
         cmp     word [RIDECT], 0
         je      .ke2
         dec     word [RIDECT]
+        mov     [EPTR], si
         mov     ax, [si]
         sub     ax, [CAMX16]
         add     ax, 7
@@ -664,16 +680,17 @@ draw_entities_2:
         mov     si, 2
         mov     al, 15
         call    draw_rect
-        mov     ax, [SI]
+        mov     si, [EPTR]
+        mov     ax, [si]
         sub     ax, [CAMX16]
         add     ax, 9
         mov     cx, ax
-        mov     dx, [SI+2]
+        mov     dx, [si+2]
         add     dx, 1
         mov     si, 6
         mov     bp, 4
         mov     al, 8
-        cmp     byte [DI], 0
+        cmp     byte [di], 0
         je      .kego
         mov     al, 10
 .kego:
@@ -687,6 +704,7 @@ draw_entities_2:
         mov     si, [flag_p]
         cmp     word [si], -1
         je      .fl2
+        mov     [EPTR], si
         mov     ax, [si]
         sub     ax, [CAMX16]
         add     ax, 7
@@ -701,11 +719,12 @@ draw_entities_2:
         mov     si, 2
         mov     al, 15
         call    draw_rect
-        mov     ax, [SI]
+        mov     si, [EPTR]
+        mov     ax, [si]
         sub     ax, [CAMX16]
         add     ax, 9
         mov     cx, ax
-        mov     dx, [SI+2]
+        mov     dx, [si+2]
         sub     dx, 22
         mov     si, 8
         mov     bp, 7

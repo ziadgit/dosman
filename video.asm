@@ -267,18 +267,19 @@ put_nib:
         push    cx
         push    dx
         push    di
+        mov     ch, [rc_col]            ; color comes from memory (CL is busy)
         call    line_off
         add     ax, SHADOW
         mov     di, ax
         test    bx, 1
         jnz     .lo
-        mov     al, cl
+        mov     al, ch
         mov     cl, 4
         shl     al, cl
         mov     dx, 0F0h
         jmp     .set
 .lo:
-        mov     al, cl
+        mov     al, ch
         mov     dx, 0Fh
 .set:
         mov     ah, [di]
